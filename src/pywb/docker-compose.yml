@@ -1,0 +1,161 @@
+version: "3.8"
+
+services:
+  __APP_ID__:
+    # Upstream Webrecorder image
+    # (webrecorder/pywb on Docker
+    # Hub), version-pinned to the
+    # 2.11.1 tag for amd64 and
+    # arm64 (verified from the
+    # Docker Hub API), not latest.
+    # The image is bundled
+    # unmodified. pywb is
+    # GPL-3.0 licensed (upstream
+    # LICENSE bundled verbatim as
+    # upstream-LICENSE.txt), and
+    # the pywb and Webrecorder
+    # names are trademarks of
+    # their owner (see the .lang,
+    # disclosed in all 26
+    # languages). It is a web
+    # archive (WARC/ARC) replay
+    # server in one container,
+    # with no external database.
+    image: webrecorder/pywb:2.11.1
+    container_name: __APP_ID__
+    restart: unless-stopped
+    # The app data folder's data/
+    # subfolder is mounted at
+    # /webarchive, the upstream
+    # volume and working
+    # directory. Put WARC or ARC
+    # files in
+    # data/collections/
+    # web-archive/archive/ in the
+    # app data folder; the seeded
+    # config.yaml enables
+    # auto-indexing every 30
+    # seconds, so new files are
+    # indexed into
+    # collections/web-archive/
+    # indexes/ without a restart
+    # (verified live). An empty
+    # folder is safe: first start
+    # seeds config.yaml and the
+    # web-archive collection
+    # folders (verified live).
+    # Privacy: archives, indexes
+    # and config stay in the app
+    # data folder, and deleting
+    # that folder deletes them.
+    # To remove an archive, delete
+    # its WARC file and
+    # indexes/autoindex.cdxj,
+    # then restart the app so the
+    # index is regenerated
+    # (disclosed in all 26
+    # languages).
+    volumes:
+      - /Volume1/DockerAppData/__APP_ID__/data:/webarchive
+    # Web archive replay UI:
+    # http://<NAS>:18585/
+    # (8080 inside the
+    # container). There is NO
+    # sign-in or password at all
+    # (upstream design, verified
+    # live): anyone who can reach
+    # the port can browse and
+    # search the archives you
+    # placed on the NAS. The HTTP
+    # is unencrypted, so use it
+    # only on a trusted LAN and
+    # never expose it to the
+    # internet (see the .lang,
+    # disclosed in all 26
+    # languages). The seeded
+    # config is replay-only:
+    # recording, the live-web
+    # collection, HTTP/S proxy
+    # mode and Memento are NOT
+    # enabled, so the app cannot
+    # be used as a live-web proxy
+    # (verified live: record and
+    # live paths return 404 and
+    # proxy-style requests fetch
+    # nothing). Do not enable
+    # those modes in config.yaml
+    # on an untrusted network.
+    ports:
+      - "18585:8080"
+    # No secret is written in
+    # this file. Third-party API
+    # disclosure: replay is fully
+    # local; with the seeded
+    # replay-only config the app
+    # makes no outbound
+    # connections, sends no
+    # analytics or telemetry, and
+    # fetches nothing from the
+    # live web (disclosed in the
+    # .lang in all 26 languages).
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+      - HOME=/webarchive
+    # user: "0:0" is DELIBERATE
+    # for the entrypoint wrapper
+    # only: a freshly created,
+    # root-owned app data folder
+    # would otherwise be
+    # unwritable, so the wrapper
+    # seeds the replay-only
+    # config.yaml and collection
+    # folders, hands them to uid
+    # 1000, and then drops
+    # privileges with setpriv;
+    # the server itself runs as
+    # the unprivileged user 1000.
+    # This root exemption is
+    # disclosed in the .lang in
+    # all 26 languages.
+    user: "0:0"
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        cd /webarchive
+        mkdir -p collections/web-archive/archive collections/web-archive/indexes collections/web-archive/acl
+        if [ ! -f config.yaml ]; then
+          cat > config.yaml <<'PYWB_CONFIG_EOF'
+        debug: false
+        autoindex: 30
+        enable_memento: false
+        framed_replay: true
+        client_side_replay: false
+        redirect_to_exact: true
+        use_js_obj_proxy: true
+        PYWB_CONFIG_EOF
+        fi
+        chown 1000:1000 /webarchive config.yaml collections collections/web-archive collections/web-archive/archive
+        chown -R 1000:1000 collections/web-archive/indexes collections/web-archive/acl
+        exec setpriv --reuid=1000 --regid=1000 --clear-groups uwsgi /uwsgi/uwsgi.ini
+    # Healthcheck: the replay UI
+    # must answer on loopback.
+    # The image has no curl or
+    # wget (verified live), so
+    # the probe uses the system
+    # python3 with urllib. Proxy
+    # variables are unset first
+    # so the probe always goes
+    # directly to loopback.
+    healthcheck:
+      test: ["CMD-SHELL", "unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY; python3 -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/',timeout=5).status==200 else 1)\" || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+x-app-meta:
+  web:
+    port: 18585
+    protocol: http
