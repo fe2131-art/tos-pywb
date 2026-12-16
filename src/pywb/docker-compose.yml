@@ -101,23 +101,16 @@ services:
     environment:
       - TZ=${TZ:-Asia/Shanghai}
       - HOME=/webarchive
-    # user: "0:0" is DELIBERATE
-    # for the entrypoint wrapper
-    # only: a freshly created,
-    # root-owned app data folder
-    # would otherwise be
-    # unwritable, so the wrapper
-    # seeds the replay-only
-    # config.yaml and collection
-    # folders, hands them to uid
-    # 1000, and then drops
-    # privileges with setpriv;
-    # the server itself runs as
-    # the unprivileged user 1000.
-    # This root exemption is
-    # disclosed in the .lang in
-    # all 26 languages.
-    user: "0:0"
+    # Non-root (V1 rectification):
+    # the wrapper seeds the
+    # replay-only config.yaml and
+    # collection folders in the
+    # app data folder (which the
+    # installer gives to uid
+    # 1000) and the server itself
+    # runs as the unprivileged
+    # user 1000, never as root.
+    user: "1000:1000"
     entrypoint:
       - /bin/sh
       - -c
@@ -136,9 +129,7 @@ services:
         use_js_obj_proxy: true
         PYWB_CONFIG_EOF
         fi
-        chown 1000:1000 /webarchive config.yaml collections collections/web-archive collections/web-archive/archive
-        chown -R 1000:1000 collections/web-archive/indexes collections/web-archive/acl
-        exec setpriv --reuid=1000 --regid=1000 --clear-groups uwsgi /uwsgi/uwsgi.ini
+        exec uwsgi /uwsgi/uwsgi.ini
     # Healthcheck: the replay UI
     # must answer on loopback.
     # The image has no curl or
